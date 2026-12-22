@@ -60,7 +60,8 @@ print_usage() {
     echo -e "  ${GREEN}init-dirs${NC}  - Create data and logs directories"
     echo -e "  ${GREEN}app-logs${NC}   - View the WhatsApp application logs"
     echo -e "  ${GREEN}app-logs <user>${NC} - Filter logs for a specific user"
-    echo -e "  ${GREEN}reset-images${NC} - Stop and remove all containers, images, and prune Docker resources"
+    echo -e "  ${GREEN}reset-images-whatsapp${NC} - Stop and remove only whatsapp-api and its image if unused elsewhere"
+    echo -e "  ${GREEN}reset-images${NC} - DANGER: Stop and remove all containers and images, and prune Docker resources host-wide"
     echo ""
 }
 
@@ -362,6 +363,51 @@ reset_images() {
     log "INFO" "You can now rebuild the application with './run.sh rebuild'"
 }
 
+# Reset only the named WhatsApp API container in the current Compose project.
+reset_images_whatsapp() {
+    local containers container image users confirm
+
+    if ! containers=$(docker compose ps --all --no-trunc --format '{{.Name}} {{.ID}}' whatsapp-api); then
+        log "ERROR" "Failed to find whatsapp-api in the current Compose project."
+        return 1
+    fi
+    container=$(awk '$1 == "whatsapp-api" { print $2 }' <<< "$containers")
+    if [[ -z "$container" ]]; then
+        log "INFO" "No whatsapp-api container found in this Compose project. Nothing removed."
+        return 0
+    fi
+    if ! image=$(docker container inspect --format '{{.Config.Image}}' "$container"); then
+        log "ERROR" "Failed to read the whatsapp-api image."
+        return 1
+    fi
+
+    log "WARNING" "This will stop and remove whatsapp-api and remove $image if unused elsewhere."
+    read -r -p "Are you sure you want to continue? (y/N): " confirm
+    if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
+        log "INFO" "Operation cancelled."
+        return 0
+    fi
+
+    if ! docker container stop "$container" || ! docker container rm "$container"; then
+        log "ERROR" "Failed to stop and remove whatsapp-api."
+        return 1
+    fi
+    if ! users=$(docker container ls --all --quiet --filter "ancestor=$image"); then
+        log "ERROR" "whatsapp-api was removed, but Docker could not check whether $image is shared."
+        return 1
+    fi
+    if [[ -n "$users" ]]; then
+        log "WARNING" "whatsapp-api was removed, but $image is still used by another container and was kept."
+        return 0
+    fi
+    if ! docker image rm --no-prune "$image"; then
+        log "ERROR" "whatsapp-api was removed, but $image could not be removed."
+        return 1
+    fi
+
+    log "SUCCESS" "Removed whatsapp-api and $image."
+}
+
 # Main function
 main() {
     print_header
@@ -411,6 +457,9 @@ main() {
             ;;
         app-logs)
             view_app_logs "$2"
+            ;;
+        reset-images-whatsapp)
+            reset_images_whatsapp
             ;;
         reset-images)
             reset_images
