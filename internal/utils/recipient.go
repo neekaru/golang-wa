@@ -74,3 +74,29 @@ func ResolveRecipient(ctx context.Context, client *whatsmeow.Client, phoneNumber
 	}
 	return user.JID, nil
 }
+
+// ResolvePresenceJID resolves a direct-chat phone JID to its LID for presence
+// updates. Groups are returned unchanged, and failures fall back to the
+// original JID so presence lookup never blocks message delivery.
+func ResolvePresenceJID(ctx context.Context, client *whatsmeow.Client, recipient types.JID) types.JID {
+	if recipient.Server != types.DefaultUserServer {
+		return recipient
+	}
+
+	lid, err := client.Store.LIDs.GetLIDForPN(ctx, recipient)
+	if err != nil {
+		return recipient
+	}
+	if !lid.IsEmpty() {
+		return lid
+	}
+
+	info, err := client.GetUserInfo(ctx, []types.JID{recipient})
+	if err != nil {
+		return recipient
+	}
+	if user, ok := info[recipient]; ok && !user.LID.IsEmpty() {
+		return user.LID
+	}
+	return recipient
+}
