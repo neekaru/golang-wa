@@ -151,14 +151,16 @@ func (s *Service) sendMessageWithRetry(user, phoneNumber, message string) (strin
 		}
 
 		lookupCtx, lookupCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		recipient, err := utils.ResolveRecipient(lookupCtx, sess.Client, phoneNumber)
-		lookupCancel()
+		recipient, err := utils.ParseRecipient(phoneNumber)
 		if err != nil {
+			lookupCancel()
 			return "", err
 		}
+		presenceJID := utils.ResolvePresenceJID(lookupCtx, sess.Client, recipient)
+		lookupCancel()
 
 		// === ANTI-BAN: Simulate human typing behavior ===
-		s.simulateTyping(sess.Client, recipient, len(message))
+		s.simulateTyping(sess.Client, presenceJID, len(message))
 
 		// Create message and send
 		msg := &waE2E.Message{

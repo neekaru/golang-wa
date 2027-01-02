@@ -103,11 +103,13 @@ func (s *Service) SendMedia(user, phoneNumber, mediaType, mediaData, mediaURL, c
 	}
 
 	lookupCtx, lookupCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	recipient, err := utils.ResolveRecipient(lookupCtx, sess.Client, phoneNumber)
-	lookupCancel()
+	recipient, err := utils.ParseRecipient(phoneNumber)
 	if err != nil {
+		lookupCancel()
 		return "", err
 	}
+	presenceJID := utils.ResolvePresenceJID(lookupCtx, sess.Client, recipient)
+	lookupCancel()
 
 	var media []byte
 	var mimeType string
@@ -298,7 +300,7 @@ func (s *Service) SendMedia(user, phoneNumber, mediaType, mediaData, mediaURL, c
 	}
 
 	// === ANTI-BAN: Simulate human behavior before sending media ===
-	s.simulateMediaAttach(sess.Client, recipient)
+	s.simulateMediaAttach(sess.Client, presenceJID)
 
 	// Use a context with a timeout for the SendMessage operation
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
